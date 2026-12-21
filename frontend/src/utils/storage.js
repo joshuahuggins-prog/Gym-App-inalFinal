@@ -369,14 +369,27 @@ export const getWorkoutDraft = () => {
 };
 
 export const setWorkoutDraft = (draft) => {
-  const enriched =
-    draft && typeof draft === "object"
-      ? {
-          ...draft,
-          startedAt: draft.startedAt || new Date().toISOString(),
-          date: draft.date || toISODateOnly(new Date()),
-        }
-      : draft;
+  if (!draft || typeof draft !== "object") {
+    return setStorageDataAndEmit(
+      STORAGE_KEYS.WORKOUT_DRAFT,
+      draft,
+      APP_EVENTS.WORKOUT_DRAFT_CHANGED
+    );
+  }
+
+  const normalizedType = (draft.workoutType || draft.type || "")
+    .toString()
+    .trim()
+    .toUpperCase();
+
+  const enriched = {
+    ...draft,
+    ...(normalizedType
+      ? { workoutType: normalizedType, type: normalizedType }
+      : {}),
+    startedAt: draft.startedAt || new Date().toISOString(),
+    date: draft.date || toISODateOnly(new Date()),
+  };
 
   return setStorageDataAndEmit(
     STORAGE_KEYS.WORKOUT_DRAFT,
@@ -399,8 +412,7 @@ export const clearWorkoutDraft = () => {
   }
 };
 
-export const isWorkoutDraftForToday = () => {
-  const draft = getWorkoutDraft();
+export const isWorkoutDraftForToday = (draft = getWorkoutDraft()) => {
   if (!draft || typeof draft !== "object") return false;
 
   const today = toISODateOnly(new Date());
@@ -418,11 +430,12 @@ export const setDraftWorkoutType = (type) => {
 
   const nextDraft =
     draft && typeof draft === "object"
-      ? { ...draft, type: t }
+      ? { ...draft, type: t, workoutType: t }
       : {
           type: t,
+          workoutType: t,
           startedAt: new Date().toISOString(),
-          date: new Date().toISOString().slice(0, 10),
+          date: toISODateOnly(new Date()),
         };
 
   return setWorkoutDraft(nextDraft);
