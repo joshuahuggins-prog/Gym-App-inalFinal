@@ -1,7 +1,7 @@
 // src/pages/HomePage.js
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AppHeader from "../components/AppHeader";
-import { Calendar, Flame, RotateCcw, ChevronDown, Plus } from "lucide-react";
+import { RotateCcw, ChevronDown, Plus } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Badge } from "../components/ui/badge";
 import { Input } from "../components/ui/input";
@@ -44,26 +44,6 @@ import { toast } from "sonner";
 const norm = (s) => String(s || "").trim().toLowerCase();
 const upper = (s) => String(s || "").trim().toUpperCase();
 const clampInt = (n, min, max) => Math.max(min, Math.min(max, Math.trunc(n)));
-
-const getWeekKey = (date) => {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return null;
-
-  const thursday = new Date(d);
-  thursday.setHours(0, 0, 0, 0);
-  thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7));
-
-  const week1 = new Date(thursday.getFullYear(), 0, 4);
-  week1.setHours(0, 0, 0, 0);
-
-  const weekNo =
-    1 +
-    Math.round(
-      ((thursday - week1) / 86400000 - 3 + ((week1.getDay() + 6) % 7)) / 7
-    );
-
-  return `${thursday.getFullYear()}-W${String(weekNo).padStart(2, "0")}`;
-};
 
 const buildExerciseDefaultSetsData = (setsCount) =>
   Array.from({ length: setsCount }, () => ({
@@ -142,7 +122,6 @@ const HomePage = () => {
   const draftSaveTimerRef = useRef(null);
   const pendingDraftActionRef = useRef(null);
 
-  const [finishedSavedToggle, setFinishedSavedToggle] = useState(false);
   const loadRef = useRef(null);
   const [manualWorkoutType, setManualWorkoutType] = useState("");
 
@@ -512,8 +491,6 @@ const HomePage = () => {
     clearWorkoutDraft();
     advanceWorkoutPatternIndex();
 
-    setFinishedSavedToggle((v) => !v);
-
     toast.success("Workout saved! Great job! 💪", {
       description: `${currentWorkout.name} completed`,
     });
@@ -554,64 +531,6 @@ const HomePage = () => {
     }
     handleManualSwitchWorkout(next);
   };
-
-  const weeklyStreak = useMemo(() => {
-    const workouts = getWorkouts();
-    if (!workouts.length) return 0;
-
-    const weeks = workouts.map((w) => getWeekKey(w.date)).filter(Boolean);
-
-    const uniq = [];
-    const seen = new Set();
-    for (const wk of weeks) {
-      if (!seen.has(wk)) {
-        seen.add(wk);
-        uniq.push(wk);
-      }
-    }
-
-    const weekStart = (weekKey) => {
-      const [y, w] = String(weekKey).split("-W");
-      const year = Number(y);
-      const week = Number(w);
-      if (!Number.isFinite(year) || !Number.isFinite(week)) return null;
-
-      const simple = new Date(year, 0, 1 + (week - 1) * 7);
-      const dow = simple.getDay();
-      const isoMonday = new Date(simple);
-      const diff = dow <= 4 ? 1 - (dow || 7) : 8 - dow;
-      isoMonday.setDate(simple.getDate() + diff);
-      isoMonday.setHours(0, 0, 0, 0);
-      return isoMonday;
-    };
-
-    const starts = uniq
-      .map((wk) => weekStart(wk))
-      .filter((d) => d && !Number.isNaN(d.getTime()));
-
-    if (!starts.length) return 0;
-
-    let streak = 1;
-    for (let i = 0; i < starts.length - 1; i++) {
-      const a = starts[i];
-      const b = starts[i + 1];
-      const diffDays = Math.round((a - b) / 86400000);
-      if (diffDays >= 6 && diffDays <= 8) streak++;
-      else break;
-    }
-
-    return streak;
-  }, [finishedSavedToggle]);
-
-  const getDaysSinceLastWorkout = () => {
-    const workouts = getWorkouts();
-    if (!workouts.length) return null;
-    const lastWorkout = new Date(workouts[0].date);
-    const today = new Date();
-    return Math.floor((today - lastWorkout) / (1000 * 60 * 60 * 24));
-  };
-
-  const daysSince = getDaysSinceLastWorkout();
 
   const canFinish = useMemo(
     () =>
@@ -721,39 +640,8 @@ const HomePage = () => {
         </div>
       }
     >
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="bg-muted/50 rounded-lg p-4 border border-border">
-          <div className="flex items-center gap-2 mb-1">
-            <Flame className="w-4 h-4 text-primary" />
-            <span className="text-xs text-muted-foreground">
-              Weekly streak
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-foreground">
-            {weeklyStreak} weeks
-          </div>
-        </div>
-
-        <div className="bg-muted/50 rounded-lg p-4 border border-border">
-          <div className="flex items-center gap-2 mb-1">
-            <Calendar className="w-4 h-4 text-primary" />
-            <span className="text-xs text-muted-foreground">
-              Last Trained
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-foreground">
-            {daysSince === null
-              ? "Never"
-              : daysSince === 0
-              ? "Today"
-              : `${daysSince}d ago`}
-          </div>
-        </div>
-      </div>
-
       {/* Workout Info */}
-      <div className="bg-primary/10 border border-primary/30 rounded-lg p-4 mt-4">
+      <div className="bg-primary/10 border border-primary/30 rounded-lg p-4">
         <div className="flex items-start justify-between">
           <div className="min-w-0 w-full">
             <h2 className="text-xl font-bold text-foreground mb-1 truncate">
