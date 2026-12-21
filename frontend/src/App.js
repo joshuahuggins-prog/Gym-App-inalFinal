@@ -1,6 +1,6 @@
 // src/App.js
-import React, { useCallback, useMemo, useState } from "react";
-import { History, TrendingUp, Plus, Home, Wrench, RotateCcw } from "lucide-react";
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { History, TrendingUp, Plus, Home, Wrench } from "lucide-react";
 
 import WelcomePage from "./pages/WelcomePage";
 import HomePage from "./pages/HomePage";
@@ -20,6 +20,13 @@ import { SettingsProvider } from "./contexts/SettingsContext";
 import { Toaster } from "./components/ui/sonner";
 
 import useUpsideDown from "./hooks/useUpsideDown";
+
+const ScreenFlipContext = createContext({
+  flipped: false,
+  toggleFlip: () => {},
+});
+
+export const useScreenFlip = () => useContext(ScreenFlipContext);
 
 const PAGES = {
   WELCOME: "welcome",
@@ -44,6 +51,15 @@ const App = () => {
   // Manual flip toggle (XOR with sensor so button always flips current orientation)
   const [manualFlip, setManualFlip] = useState(false);
   const flipped = manualFlip !== upsideDown;
+
+  const toggleFlip = useCallback(() => {
+    setManualFlip((v) => !v);
+  }, []);
+
+  const flipContextValue = useMemo(
+    () => ({ flipped, toggleFlip }),
+    [flipped, toggleFlip]
+  );
 
   // Theme edit target (id of a custom theme to edit)
   const [themeToEditId, setThemeToEditId] = useState(null);
@@ -152,80 +168,62 @@ const App = () => {
 
   return (
     <SettingsProvider>
-      <div
-        className={`fixed inset-0 transform-gpu transition-transform duration-350 ease-out ${
-          flipped ? "rotate-180" : ""
-        }`}
-      >
-        <div className="flex flex-col h-full bg-background text-foreground">
-          {/* App header (manual flip toggle placed here) */}
-          <header className="h-[var(--app-header-h)] shrink-0 flex items-center justify-between px-3 border-b border-border bg-card z-40">
-            <div className="flex items-center gap-3">
-              <div className="text-lg font-semibold leading-tight">GymItUp</div>
-            </div>
+      <ScreenFlipContext.Provider value={flipContextValue}>
+        <div
+          className={`fixed inset-0 transform-gpu transition-transform duration-350 ease-out ${
+            flipped ? "rotate-180" : ""
+          }`}
+        >
+          <div className="flex flex-col h-full bg-background text-foreground">
+            {/* Main Content (ONLY scrolling area) */}
+            <main className={`flex-1 overflow-y-auto ${isEditMode ? "" : "pb-20"}`}>
+              {renderPage()}
+            </main>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setManualFlip((v) => !v)}
-                className="rounded-md p-2 text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                title={flipped ? "Unflip screen" : "Flip screen"}
-                aria-label={flipped ? "Unflip screen" : "Flip screen"}
-              >
-                <RotateCcw className="w-5 h-5" />
-                <span className="sr-only">Toggle flip screen</span>
-              </button>
-            </div>
-          </header>
+            {/* Bottom Navigation (hidden while editing a workout) */}
+            {!isEditMode && (
+              <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50">
+                <div className="h-16 grid grid-cols-5 items-center px-2">
+                  {/* Left 2 icons */}
+                  <NavButton
+                    icon={navItems[0].icon}
+                    label={navItems[0].label}
+                    active={currentPage === navItems[0].key}
+                    onClick={() => handleNavigate(navItems[0].key)}
+                  />
+                  <NavButton
+                    icon={navItems[1].icon}
+                    label={navItems[1].label}
+                    active={currentPage === navItems[1].key}
+                    onClick={() => handleNavigate(navItems[1].key)}
+                  />
 
-          {/* Main Content (ONLY scrolling area) */}
-          <main className={`flex-1 overflow-y-auto ${isEditMode ? "" : "pb-20"}`}>
-            {renderPage()}
-          </main>
+                  {/* Centre + */}
+                  <div className="flex items-center justify-center">
+                    <PlusNavButton onClick={handlePlus} />
+                  </div>
 
-          {/* Bottom Navigation (hidden while editing a workout) */}
-          {!isEditMode && (
-            <nav className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50">
-              <div className="h-16 grid grid-cols-5 items-center px-2">
-                {/* Left 2 icons */}
-                <NavButton
-                  icon={navItems[0].icon}
-                  label={navItems[0].label}
-                  active={currentPage === navItems[0].key}
-                  onClick={() => handleNavigate(navItems[0].key)}
-                />
-                <NavButton
-                  icon={navItems[1].icon}
-                  label={navItems[1].label}
-                  active={currentPage === navItems[1].key}
-                  onClick={() => handleNavigate(navItems[1].key)}
-                />
-
-                {/* Centre + */}
-                <div className="flex items-center justify-center">
-                  <PlusNavButton onClick={handlePlus} />
+                  {/* Right 2 icons */}
+                  <NavButton
+                    icon={navItems[2].icon}
+                    label={navItems[2].label}
+                    active={currentPage === navItems[2].key}
+                    onClick={() => handleNavigate(navItems[2].key)}
+                  />
+                  <NavButton
+                    icon={navItems[3].icon}
+                    label={navItems[3].label}
+                    active={currentPage === navItems[3].key}
+                    onClick={() => handleNavigate(navItems[3].key)}
+                  />
                 </div>
+              </nav>
+            )}
 
-                {/* Right 2 icons */}
-                <NavButton
-                  icon={navItems[2].icon}
-                  label={navItems[2].label}
-                  active={currentPage === navItems[2].key}
-                  onClick={() => handleNavigate(navItems[2].key)}
-                />
-                <NavButton
-                  icon={navItems[3].icon}
-                  label={navItems[3].label}
-                  active={currentPage === navItems[3].key}
-                  onClick={() => handleNavigate(navItems[3].key)}
-                />
-              </div>
-            </nav>
-          )}
-
-          <Toaster />
+            <Toaster />
+          </div>
         </div>
-      </div>
+      </ScreenFlipContext.Provider>
     </SettingsProvider>
   );
 };
