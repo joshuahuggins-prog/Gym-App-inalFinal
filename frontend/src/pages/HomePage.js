@@ -46,11 +46,9 @@ const upper = (s) => String(s || "").trim().toUpperCase();
 const clampInt = (n, min, max) => Math.max(min, Math.min(max, Math.trunc(n)));
 
 const getWeekKey = (date) => {
-  // ISO-ish week key (YYYY-W##)
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return null;
 
-  // Thursday in current week decides the year
   const thursday = new Date(d);
   thursday.setHours(0, 0, 0, 0);
   thursday.setDate(thursday.getDate() + 3 - ((thursday.getDay() + 6) % 7));
@@ -76,7 +74,6 @@ const buildExerciseDefaultSetsData = (setsCount) =>
 
 const makeEmptySet = () => ({ weight: "", reps: "", completed: false });
 
-// ✅ Next workout type based on most recent saved workout (simple A/B flip).
 const getNextWorkoutTypeFromHistoryAB = () => {
   const workouts = getWorkouts();
   const lastType = workouts?.[0]?.type ? upper(workouts[0].type) : null;
@@ -103,21 +100,19 @@ const hasMeaningfulWorkoutSet = (exerciseItem) => {
   });
 };
 
-// ✅ Prefer the newest workout that contains this exercise and has a meaningful result.
 const getLastWorkoutForExercise = (exerciseId, exerciseName) => {
   const workouts = getWorkouts() || [];
 
   for (const workout of workouts) {
     if (!workout?.exercises) continue;
 
-    const foundEx = workout.exercises.find((e) => {
-      return (
+    const foundEx = workout.exercises.find(
+      (e) =>
         e?.id === exerciseId ||
         e?.exerciseId === exerciseId ||
         e?.name === exerciseName ||
         e?.exerciseName === exerciseName
-      );
-    });
+    );
 
     if (foundEx && hasMeaningfulWorkoutSet(foundEx)) {
       return foundEx;
@@ -138,7 +133,6 @@ const HomePage = () => {
   const [restTimer, setRestTimer] = useState(null);
   const [prCelebration, setPrCelebration] = useState(null);
 
-  // ✅ Video modal state
   const [videoModal, setVideoModal] = useState({
     open: false,
     title: "",
@@ -146,12 +140,10 @@ const HomePage = () => {
   });
 
   const draftSaveTimerRef = useRef(null);
+  const pendingDraftActionRef = useRef(null);
 
-  // used to force weekly streak recompute after save
   const [finishedSavedToggle, setFinishedSavedToggle] = useState(false);
-
   const loadRef = useRef(null);
-
   const [manualWorkoutType, setManualWorkoutType] = useState("");
 
   const handleOpenVideo = (exercise, url) => {
@@ -169,7 +161,6 @@ const HomePage = () => {
     });
   };
 
-  // Add exercise UI
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [addSearch, setAddSearch] = useState("");
 
@@ -183,10 +174,8 @@ const HomePage = () => {
   const loadTodaysWorkout = () => {
     const workouts = getWorkouts();
     const usableProgrammes = getUsableProgrammes();
-
     const draft = getWorkoutDraft();
 
-    // ✅ FIX: accept either draft.workoutType (preferred) or legacy draft.type
     const draftType = draft?.workoutType || draft?.type;
     const hasTodaysDraft = isWorkoutDraftForToday(draft) && !!draftType;
 
@@ -197,7 +186,6 @@ const HomePage = () => {
       return;
     }
 
-    // ✅ draft wins; else use last workout history A/B; else use pattern fallback
     const nextType = hasTodaysDraft
       ? draftType
       : getNextWorkoutTypeFromHistoryAB() || peekNextWorkoutTypeFromPattern();
@@ -218,32 +206,84 @@ const HomePage = () => {
     setCurrentWorkout(workout);
     setManualWorkoutType(workout.type);
 
-    // Restore draft if today + same type
+    // Restore draft if today + same type (including extra exercises added to Today)
     if (hasTodaysDraft && upper(draftType) === upper(workout.type)) {
-      const draftById = new Map((draft?.exercises || []).map((e) => [e.id, e]));
-
-      setWorkoutData(
-        (workout.exercises || []).map((ex) => {
-          const lastExerciseData =
-            getLastWorkoutForExercise(ex.id, ex.name) ||
-            lastSameWorkout?.exercises?.find(
-              (e) => e.id === ex.id || e.name === ex.name
-            ) ||
-            null;
-
-          const draftEx = draftById.get(ex.id);
-
-          return {
-            ...ex,
-            userNotes: draftEx?.userNotes || "",
-            setsData: Array.isArray(draftEx?.setsData) ? draftEx.setsData : [],
-            lastWorkoutData: lastExerciseData || null,
-          };
-        })
+      const draftExercises = Array.isArray(draft?.exercises)
+        ? draft.exercises
+        : [];
+      const draftById = new Map(draftExercises.map((e) => [e.id, e]));
+      const programmeIds = new Set(
+        (workout.exercises || []).map((e) => e?.id).filter(Boolean)
       );
 
+      // 1. Restore programme exercises
+      const restoredProgrammeRows = (workout.exercises || []).map((ex) => {
+        const lastExerciseData =
+          getLastWorkoutForExercise(ex.id, ex.name) ||
+          lastSameWorkout?.exercises?.find(
+            (e) => e.id === ex.id || e.name === ex.name
+          ) ||
+          null;
+
+        const draftEx = draftById.get(ex.id);
+
+        return {
+          ...ex,
+          userNotes: draftEx?.userNotes || "",
+          setsData: Array.isArray(draftEx?.setsData) ? draftEx.setsData : [],
+          lastWorkoutData: lastExerciseData || null,
+        };
+      });
+
+      // 2. Restore extra exercises added for Today that aren't in the programme
+      const catalogueById = new Map(
+        (getExercises() || []).map((e) => [e?.id, e])
+      );
+
+      const restoredExtraRows = draftExercises
+        .filter((draftEx) => draftEx?.id && !programmeIds.has(draftEx.id))
+        .map((draftEx) => {
+          const catEx = catalogueById.get(draftEx.id) || {};
+          const resolvedName = draftEx.name || catEx.name || draftEx.id;
+          const setsCount = clampInt(
+            Number(
+              draftEx.sets ??
+                (Array.isArray(draftEx.setsData) && draftEx.setsData.length > 0
+                  ? draftEx.setsData.length
+                  : catEx.sets ?? 3)
+            ),
+            1,
+            20
+          );
+
+          const lastExerciseData =
+            getLastWorkoutForExercise(draftEx.id, resolvedName) || null;
+
+          return {
+            id: draftEx.id,
+            name: resolvedName,
+            repScheme: draftEx.repScheme || catEx.repScheme || "RPT",
+            goalReps: Array.isArray(draftEx.goalReps)
+              ? draftEx.goalReps
+              : Array.isArray(catEx.goalReps)
+              ? catEx.goalReps
+              : undefined,
+            sets: setsCount,
+            restTime: draftEx.restTime ?? catEx.restTime ?? 120,
+            notes: draftEx.notes ?? catEx.notes ?? "",
+            userNotes: draftEx.userNotes || "",
+            setsData:
+              Array.isArray(draftEx.setsData) && draftEx.setsData.length > 0
+                ? draftEx.setsData
+                : buildExerciseDefaultSetsData(setsCount),
+            lastWorkoutData: lastExerciseData,
+          };
+        });
+
+      setWorkoutData([...restoredProgrammeRows, ...restoredExtraRows]);
+
       toast.message("Restored unsaved workout", {
-        description: "We loaded your in-progress session after refresh.",
+        description: "We loaded your in-progress session.",
       });
 
       return;
@@ -277,49 +317,83 @@ const HomePage = () => {
     loadRef.current?.();
   }, []);
 
-  // Auto-save workout draft (protects against refresh)
+  // Flush any pending debounced draft write when navigating away (unmount)
+  useEffect(() => {
+    return () => {
+      if (draftSaveTimerRef.current) {
+        clearTimeout(draftSaveTimerRef.current);
+        draftSaveTimerRef.current = null;
+      }
+      const pending = pendingDraftActionRef.current;
+      if (pending) {
+        if (pending.type === "save") saveWorkoutDraft(pending.payload);
+        else if (pending.type === "clear") clearWorkoutDraft();
+        pendingDraftActionRef.current = null;
+      }
+    };
+  }, []);
+
+  // Auto-save workout draft (protects against refresh and tab navigation)
   useEffect(() => {
     if (!currentWorkout) return;
 
-    // ✅ Meaningful data includes notes, numbers, OR completed ticks
-    const hasMeaningfulData = (workoutData || []).some(
-      (ex) =>
-        (ex.userNotes && ex.userNotes.trim().length > 0) ||
-        (Array.isArray(ex.setsData) &&
-          ex.setsData.some((set) => {
-            const hasNumbers =
-              (set.weight ?? "") !== "" || (set.reps ?? "") !== "";
-            const hasTick = !!set.completed;
-            return hasNumbers || hasTick;
-          }))
+    const programmeIds = new Set(
+      (currentWorkout.exercises || []).map((e) => e?.id).filter(Boolean)
     );
+
+    const hasAddedExercises = (workoutData || []).some(
+      (ex) => ex?.id && !programmeIds.has(ex.id)
+    );
+
+    const hasMeaningfulData =
+      hasAddedExercises ||
+      (workoutData || []).some(
+        (ex) =>
+          (ex.userNotes && ex.userNotes.trim().length > 0) ||
+          (Array.isArray(ex.setsData) &&
+            ex.setsData.some((set) => {
+              const hasNumbers =
+                (set.weight ?? "") !== "" || (set.reps ?? "") !== "";
+              const hasTick = !!set.completed;
+              return hasNumbers || hasTick;
+            }))
+      );
 
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
 
-    draftSaveTimerRef.current = setTimeout(() => {
-      if (!hasMeaningfulData) {
+    if (!hasMeaningfulData) {
+      pendingDraftActionRef.current = { type: "clear" };
+      draftSaveTimerRef.current = setTimeout(() => {
         clearWorkoutDraft();
-        return;
-      }
+        pendingDraftActionRef.current = null;
+      }, 400);
+      return;
+    }
 
-      saveWorkoutDraft({
-        workoutType: currentWorkout.type, // ✅ keep consistent key
-        programmeName: currentWorkout.name,
-        focus: currentWorkout.focus,
-        exercises: (workoutData || []).map((ex) => ({
-          id: ex.id,
-          name: ex.name,
-          repScheme: ex.repScheme,
-          userNotes: ex.userNotes || "",
-          setsData: Array.isArray(ex.setsData) ? ex.setsData : [],
-        })),
-      });
-    }, 400);
-
-    return () => {
-      if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    const payload = {
+      workoutType: currentWorkout.type,
+      programmeName: currentWorkout.name,
+      focus: currentWorkout.focus,
+      exercises: (workoutData || []).map((ex) => ({
+        id: ex.id,
+        name: ex.name,
+        repScheme: ex.repScheme,
+        goalReps: Array.isArray(ex.goalReps) ? ex.goalReps : undefined,
+        sets: ex.sets,
+        restTime: ex.restTime,
+        notes: ex.notes ?? "",
+        userNotes: ex.userNotes || "",
+        setsData: Array.isArray(ex.setsData) ? ex.setsData : [],
+      })),
     };
-  }, [currentWorkout, workoutData,]);
+
+    pendingDraftActionRef.current = { type: "save", payload };
+
+    draftSaveTimerRef.current = setTimeout(() => {
+      saveWorkoutDraft(payload);
+      pendingDraftActionRef.current = null;
+    }, 400);
+  }, [currentWorkout, workoutData]);
 
   const handleSetComplete = (exercise, set, levelUp) => {
     const progressionSettings = getProgressionSettings();
@@ -340,7 +414,6 @@ const HomePage = () => {
       });
     }
 
-    // PR check
     const prs = getPersonalRecords();
     const currentPR = prs?.[exercise.id];
 
@@ -373,7 +446,6 @@ const HomePage = () => {
     );
   };
 
-  // ✅ Add set for today
   const handleAddSetToExercise = (exercise) => {
     if (!exercise?.id) return;
 
@@ -431,6 +503,9 @@ const HomePage = () => {
   const handleSaveAndFinishWorkout = () => {
     if (!currentWorkout) return;
 
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    pendingDraftActionRef.current = null;
+
     const workout = buildWorkoutPayload();
     saveWorkout(workout);
 
@@ -458,10 +533,10 @@ const HomePage = () => {
       return;
     }
 
-    // ✅ This is what drives the next load
-    setDraftWorkoutType(picked.type);
+    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
+    pendingDraftActionRef.current = null;
 
-    // Optional: update select immediately (nice UX)
+    setDraftWorkoutType(picked.type);
     setManualWorkoutType(picked.type);
 
     loadRef.current?.();
@@ -480,7 +555,6 @@ const HomePage = () => {
     handleManualSwitchWorkout(next);
   };
 
-  // ✅ Weekly streak
   const weeklyStreak = useMemo(() => {
     const workouts = getWorkouts();
     if (!workouts.length) return 0;
@@ -551,7 +625,6 @@ const HomePage = () => {
     [workoutData]
   );
 
-  // Add Exercise candidates
   const allLibraryExercises = useMemo(() => {
     const list = getExercises() || [];
     return list
@@ -577,10 +650,11 @@ const HomePage = () => {
     if (!ex?.id) return;
 
     const setsCount = clampInt(Number(ex.sets ?? 3), 1, 12);
+    const resolvedName = ex.name || ex.id;
 
     const newRow = {
       id: ex.id,
-      name: ex.name || ex.id,
+      name: resolvedName,
       repScheme: ex.repScheme || "RPT",
       goalReps: Array.isArray(ex.goalReps) ? ex.goalReps : undefined,
       sets: setsCount,
@@ -589,7 +663,7 @@ const HomePage = () => {
 
       userNotes: "",
       setsData: buildExerciseDefaultSetsData(setsCount),
-      lastWorkoutData: null,
+      lastWorkoutData: getLastWorkoutForExercise(ex.id, resolvedName),
     };
 
     setWorkoutData((prev) => [...(prev || []), newRow]);
@@ -638,7 +712,6 @@ const HomePage = () => {
             </Button>
           </div>
 
-          {/* Small "next in sequence" hint on the right */}
           <div className="text-xs text-white/90">
             Next:{" "}
             <span className="font-semibold text-white">
@@ -827,7 +900,7 @@ const HomePage = () => {
         />
       )}
 
-      {/* ✅ Video Modal */}
+      {/* Video Modal */}
       <VideoModal
         open={videoModal.open}
         onOpenChange={(open) => setVideoModal((v) => ({ ...v, open }))}
